@@ -35,6 +35,8 @@ make install
 timew lume :day                           # Today
 timew lume :week                          # This week
 timew lume :month                         # This month
+timew lume :week dev                      # Dev summary and tasks
+timew lume :month meetings area:work      # Work meetings and their tasks
 timew lume :week area:work                # Only work intervals
 timew lume :month area:personal           # Only personal intervals
 timew lume 2025-01-15 - 2025-01-16        # Specific day
@@ -42,16 +44,20 @@ timew lume 2025-01 - 2025-02              # Specific month
 timew lume 2025-01-01 - 2025-06-01        # Custom range
 ```
 
-Use one `area:<name>` tag per interval to see **Areas** alongside Projects
-and Categories. For example, `dev project:site area:work` counts once in
-each breakdown. With mixed data, entries without an area appear as
-`unassigned`. With no area tags, the Areas section is omitted.
+Reports show summaries by default. Add `dev`, `meetings`, `knowledge`, or
+`misc` to filter the report and show that category's tasks for the full span.
+Project and area filters alone keep the summary view.
+
+Use `area:work` or `area:personal` to see **Work**, **Personal**, and **Total**
+on each project, category, and task row. For example, `dev project:site area:work`
+adds time to the Work and Total columns for both `site` and `dev`. Entries
+without either tag still count toward Total.
 
 Report type is auto-detected from the date span:
 
 | Span      | Report                                     |
 |:-----     |:-------                                    |
-| 1 day     | Day report with task breakdown by category |
+| 1 day     | Day report with project and category totals |
 | 2–7 days  | Week report with daily trend chart         |
 | 8–31 days | Month report with weekly sections          |
 | 32+ days  | Range report with weekly sections          |
@@ -61,7 +67,7 @@ Report type is auto-detected from the date span:
 Lume renders in three formats:
 
 - `color` (default): styled terminal output with colored bars, trend charts, and tables. Print it straight to the terminal (no pager needed).
-- `compact`: concise terminal output with totals, inline breakdowns, and task rows without charts or tables.
+- `compact`: daily and weekly rows show the period, Work, Personal, and Total. Total includes all tracked time, even entries without an area.
 - `markdown`: plain Markdown, suited for piping into a Markdown renderer such as [`glow`](https://github.com/charmbracelet/glow) or saving to a file.
 
 Select the format with the `LUME_FORMAT` environment variable (per invocation) or the `reports.lume.format` config key (persistent default). The environment variable wins when both are set, and an unrecognized value falls back to `color`.

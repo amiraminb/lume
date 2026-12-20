@@ -3,7 +3,6 @@ package render
 import (
 	"fmt"
 	"os"
-	"sort"
 	"time"
 
 	"github.com/amiraminb/lume/internal/report/model"
@@ -18,12 +17,15 @@ func CompactDayReport(file *os.File, report model.DayReport, birthdayMonth time.
 		dateStyle.Render(report.Date.Format("Mon, Jan 2")),
 		totalStyle.Render(formatDuration(report.Total)))
 
-	writeCompactBreakdownLines(file, "Areas", report.ByArea, report.Total)
-	writeCompactBreakdownLines(file, "Projects", report.ByProject, report.Total)
-	writeCompactBreakdownLines(file, "Categories", report.ByTag, report.Total)
-	writeCompactTaskGroups(file, report.Tasks)
+	if report.Total > 0 {
+		writeCompactRows(file, "Day", []chartRow{
+			{report.Date.Format("Mon"), report.ByArea, report.Total},
+		}, 0)
+	}
+	writeCompactBreakdowns(file, report.ByProject, report.ByTag, report.Total)
+	writeCompactTaskGroups(file, report.TaskGroups)
 
-	if len(report.Tasks) == 0 {
+	if len(report.ByProject) == 0 {
 		fmt.Fprintln(file, emptyStyle.Render("No entries found."))
 	}
 }
@@ -38,12 +40,10 @@ func CompactWeekReport(file *os.File, week model.WeekData, birthdayMonth time.Mo
 		totalStyle.Render(formatDuration(week.Total)))
 
 	writeCompactDailyTotals(file, week)
-	writeCompactBreakdownLines(file, "Areas", week.ByArea, week.Total)
-	writeCompactBreakdownLines(file, "Projects", week.ByProject, week.Total)
-	writeCompactBreakdownLines(file, "Categories", week.ByTag, week.Total)
-	writeCompactTaskGroups(file, week.Tasks)
+	writeCompactBreakdowns(file, week.ByProject, week.ByTag, week.Total)
+	writeCompactTaskGroups(file, week.TaskGroups)
 
-	if len(week.Tasks) == 0 {
+	if len(week.ByProject) == 0 {
 		fmt.Fprintln(file, emptyStyle.Render("No entries found."))
 	}
 }
@@ -57,9 +57,8 @@ func CompactMonthReport(file *os.File, month model.MonthData, year int, birthday
 
 	writeCompactWeekTotals(file, month.Weeks, birthdayMonth, birthdayDay)
 	tags, projects := aggregateWeeks(month.Weeks)
-	writeCompactBreakdownLines(file, "Areas", month.ByArea, month.Total)
-	writeCompactBreakdownLines(file, "Projects", projects, month.Total)
-	writeCompactBreakdownLines(file, "Categories", tags, month.Total)
+	writeCompactBreakdowns(file, projects, tags, month.Total)
+	writeCompactTaskGroups(file, month.TaskGroups)
 
 	if len(month.Weeks) == 0 {
 		fmt.Fprintln(file, emptyStyle.Render("No entries found."))
@@ -74,151 +73,90 @@ func CompactRangeReport(file *os.File, report model.MonthData, start, end time.T
 
 	writeCompactWeekTotals(file, report.Weeks, birthdayMonth, birthdayDay)
 	tags, projects := aggregateWeeks(report.Weeks)
-	writeCompactBreakdownLines(file, "Areas", report.ByArea, report.Total)
-	writeCompactBreakdownLines(file, "Projects", projects, report.Total)
-	writeCompactBreakdownLines(file, "Categories", tags, report.Total)
+	writeCompactBreakdowns(file, projects, tags, report.Total)
+	writeCompactTaskGroups(file, report.TaskGroups)
 
 	if len(report.Weeks) == 0 {
 		fmt.Fprintln(file, emptyStyle.Render("No entries found."))
 	}
 }
 
-type compactMetric struct {
-	label string
-	hours float64
+func writeCompactBreakdowns(file *os.File, projects, tags model.Breakdown, total float64) {
+	writeCompactRows(file, "Projects", breakdownRows(projects), total)
+	writeCompactRows(file, "Categories", breakdownRows(tags), total)
 }
 
-func writeCompactBreakdownLines(file *os.File, title string, values map[string]float64, total float64) {
-	metrics := compactMetrics(values)
-	if len(metrics) == 0 {
+func writeCompactRows(file *os.File, title string, values []chartRow, shareOf float64) {
+	if len(values) == 0 {
 		return
 	}
 
-	fmt.Fprintln(file, headerStyle.Render(title+":"))
-	labelWidth := 0
-	durationWidth := 0
-	for _, metric := range metrics {
-		labelWidth = max(labelWidth, len([]rune(metric.label)))
-		durationWidth = max(durationWidth, len(formatDuration(metric.hours)))
-	}
-	for _, metric := range metrics {
-		share := 0.0
-		if total > 0 {
-			share = metric.hours / total * 100
-		}
-		label := fmt.Sprintf("%-*s", labelWidth, metric.label)
-		duration := fmt.Sprintf("%*s", durationWidth, formatDuration(metric.hours))
-		percentage := fmt.Sprintf("(%3.0f%%)", share)
-		fmt.Fprintf(file, "  %s  %s  %s\n",
-			projectStyle.Render(label),
-			shareStyle.Render(duration),
-			shareStyle.Render(percentage))
-	}
-}
-
-func compactMetrics(values map[string]float64) []compactMetric {
-	metrics := make([]compactMetric, 0, len(values))
-	for label, hours := range values {
-		if hours > 0 {
-			metrics = append(metrics, compactMetric{label: label, hours: hours})
-		}
+	rows := [][4]string{{title + ":", "Work", "Personal", "Total"}}
+	for _, value := range values {
+		rows = append(rows, [4]string{
+			"  " + value.label,
+			formatDuration(value.areas["work"]),
+			formatDuration(value.areas["personal"]),
+			formatDuration(value.hours),
+		})
 	}
 
-	sort.Slice(metrics, func(i, j int) bool {
-		if metrics[i].hours != metrics[j].hours {
-			return metrics[i].hours > metrics[j].hours
+	// Pad the plain text before styling so ANSI escapes don't affect alignment.
+	var widths [4]int
+	for _, row := range rows {
+		for i, value := range row {
+			widths[i] = max(widths[i], len([]rune(value)))
 		}
-		return metrics[i].label < metrics[j].label
-	})
-	return metrics
+	}
+	for i, row := range rows {
+		label := fmt.Sprintf("%-*s", widths[0], row[0])
+		work := fmt.Sprintf("%*s", widths[1], row[1])
+		personal := fmt.Sprintf("%*s", widths[2], row[2])
+		total := fmt.Sprintf("%*s", widths[3], row[3])
+		if i == 0 {
+			fmt.Fprintln(file, headerStyle.Render(label+"  "+work+"  "+personal+"  "+total))
+			continue
+		}
+		fmt.Fprintf(file, "%s  %s  %s  %s", dateStyle.Render(label),
+			shareStyle.Render(work), shareStyle.Render(personal), totalStyle.Render(total))
+		if shareOf > 0 {
+			fmt.Fprint(file, shareStyle.Render(fmt.Sprintf("  (%3.0f%%)", values[i-1].hours/shareOf*100)))
+		}
+		fmt.Fprintln(file)
+	}
 }
 
 func writeCompactDailyTotals(file *os.File, week model.WeekData) {
-	totals := make(map[time.Weekday]float64)
-	for _, task := range week.Tasks {
-		for day, hours := range task.DayTotals {
-			totals[day] += hours
-		}
-	}
-
-	if len(totals) == 0 {
-		return
-	}
-
-	fmt.Fprintln(file, headerStyle.Render("Days:"))
-	durationWidth := 0
-	for _, hours := range totals {
-		durationWidth = max(durationWidth, len(formatDuration(hours)))
-	}
+	var periods []chartRow
 	for _, day := range weekDays(week) {
-		if totals[day] > 0 {
-			duration := fmt.Sprintf("%*s", durationWidth, formatDuration(totals[day]))
-			fmt.Fprintf(file, "  %-3s  %s\n", day.String()[:3], shareStyle.Render(duration))
+		if totals := week.ByDay[day]; totals.Total > 0 {
+			periods = append(periods, chartRow{day.String()[:3], totals.ByArea, totals.Total})
 		}
 	}
+	writeCompactRows(file, "Days", periods, 0)
 }
 
 func writeCompactWeekTotals(file *os.File, weeks []model.WeekData, birthdayMonth time.Month, birthdayDay int) {
-	if len(weeks) == 0 {
-		return
-	}
-
-	weekWidth := 0
-	dateWidth := 0
-	durationWidth := 0
+	var periods []chartRow
 	for _, week := range weeks {
-		weekWidth = max(weekWidth, len(fmt.Sprintf("W%d", birthdayWeekNumber(week.Start, birthdayMonth, birthdayDay))))
-		dateWidth = max(dateWidth, len([]rune(weekDateRange(week.Start, week.End))))
-		durationWidth = max(durationWidth, len(formatDuration(week.Total)))
+		label := fmt.Sprintf("W%-2d %s", birthdayWeekNumber(week.Start, birthdayMonth, birthdayDay),
+			weekDateRange(week.Start, week.End))
+		periods = append(periods, chartRow{label, week.ByArea, week.Total})
 	}
-
-	fmt.Fprintln(file, headerStyle.Render("Weeks:"))
-	for _, week := range weeks {
-		weekLabel := fmt.Sprintf("%-*s", weekWidth, fmt.Sprintf("W%d", birthdayWeekNumber(week.Start, birthdayMonth, birthdayDay)))
-		dateLabel := fmt.Sprintf("%-*s", dateWidth, weekDateRange(week.Start, week.End))
-		duration := fmt.Sprintf("%*s", durationWidth, formatDuration(week.Total))
-		fmt.Fprintf(file, "  %s  %s  %s\n",
-			weekLabel,
-			dateStyle.Render(dateLabel),
-			shareStyle.Render(duration))
-	}
+	writeCompactRows(file, "Weeks", periods, 0)
 }
 
-func writeCompactTaskGroups(file *os.File, tasks []model.TaskSummary) {
-	categories := []struct {
-		title taskCategory
-		name  string
-	}{
-		{categoryDev, "Dev"},
-		{categoryMeetings, "Meetings"},
-		{categoryKnowledge, "Knowledge"},
-		{categoryMisc, "Misc"},
-	}
-
-	categorized := groupTasksByCategory(tasks)
-	for _, category := range categories {
-		group := categorized[category.title]
-		if len(group) == 0 {
-			continue
-		}
-
-		fmt.Fprintln(file, categoryHeaderStyle.Render(category.name+":"))
-		durationWidth := 0
+func writeCompactTaskGroups(file *os.File, groups []model.TaskGroup) {
+	for _, group := range groups {
 		projectWidth := 0
-		descriptionWidth := 0
-		for _, task := range group {
-			durationWidth = max(durationWidth, len(formatDuration(task.TotalTime)))
+		for _, task := range group.Tasks {
 			projectWidth = max(projectWidth, len([]rune(projectName(task))))
-			descriptionWidth = max(descriptionWidth, len([]rune(truncate(task.Description, 72))))
 		}
-		for _, task := range sortTasksByProject(group) {
-			duration := fmt.Sprintf("%*s", durationWidth, formatDuration(task.TotalTime))
-			project := fmt.Sprintf("%-*s", projectWidth, projectName(task))
-			description := fmt.Sprintf("%-*s", descriptionWidth, truncate(task.Description, 72))
-			fmt.Fprintf(file, "  %s  %s  %s\n",
-				projectStyle.Render(project),
-				description,
-				totalStyle.Render(duration))
+		rows := make([]chartRow, 0, len(group.Tasks))
+		for _, task := range sortTasksByProject(group.Tasks) {
+			label := fmt.Sprintf("%-*s  %s", projectWidth, projectName(task), truncate(task.Description, 72))
+			rows = append(rows, chartRow{label, task.ByArea, task.TotalTime})
 		}
+		writeCompactRows(file, group.Title, rows, 0)
 	}
 }

@@ -65,7 +65,33 @@ func renderBar(ratio float64) string {
 
 type chartRow struct {
 	label string
+	areas map[string]float64
 	hours float64
+}
+
+func breakdownRows(values model.Breakdown) []chartRow {
+	rows := make([]chartRow, 0, len(values))
+	for label, totals := range values {
+		if totals.Total > 0 {
+			rows = append(rows, chartRow{label, totals.ByArea, totals.Total})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].hours != rows[j].hours {
+			return rows[i].hours > rows[j].hours
+		}
+		return rows[i].label < rows[j].label
+	})
+	return rows
+}
+
+func aggregateWeeks(weeks []model.WeekData) (tags, projects model.Breakdown) {
+	tags, projects = make(model.Breakdown), make(model.Breakdown)
+	for _, week := range weeks {
+		tags.Merge(week.ByTag)
+		projects.Merge(week.ByProject)
+	}
+	return tags, projects
 }
 
 type chartColumn struct {
@@ -184,25 +210,12 @@ func compactDuration(hours float64) string {
 // fenced code block so glow preserves alignment. Bars are scaled to the
 // largest value (not the total) so the leader fills the track and differences
 // stay legible; the share percentage is taken against total.
-func writeShareChart(file *os.File, title string, values map[string]float64, total float64) {
-	rows := make([]chartRow, 0, len(values))
-	var max float64
-	for label, hours := range values {
-		rows = append(rows, chartRow{label: label, hours: hours})
-		if hours > max {
-			max = hours
-		}
-	}
-	if len(rows) == 0 || max <= 0 {
+func writeShareChart(file *os.File, title string, values model.Breakdown, total float64) {
+	rows := breakdownRows(values)
+	if len(rows) == 0 {
 		return
 	}
-
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].hours != rows[j].hours {
-			return rows[i].hours > rows[j].hours
-		}
-		return rows[i].label < rows[j].label
-	})
+	maxHours := rows[0].hours
 
 	labelWidth := 0
 	for _, r := range rows {
@@ -213,14 +226,17 @@ func writeShareChart(file *os.File, title string, values map[string]float64, tot
 
 	fmt.Fprintf(file, "**%s**\n\n", title)
 	fmt.Fprintf(file, "```\n")
+	fmt.Fprintf(file, "%*s  %9s  %9s  %9s  %5s\n", labelWidth+2+barWidth, "", "Work", "Personal", "Total", "Share")
 	for _, r := range rows {
 		pct := 0.0
 		if total > 0 {
 			pct = (r.hours / total) * 100
 		}
-		fmt.Fprintf(file, "%-*s  %s  %7s  %3.0f%%\n",
+		fmt.Fprintf(file, "%-*s  %s  %9s  %9s  %9s  %4.0f%%\n",
 			labelWidth, r.label,
-			renderBar(r.hours/max),
+			renderBar(r.hours/maxHours),
+			formatDuration(r.areas["work"]),
+			formatDuration(r.areas["personal"]),
 			formatDuration(r.hours),
 			pct)
 	}
@@ -236,37 +252,33 @@ func weekDays(week model.WeekData) []time.Weekday {
 	return days
 }
 
-func writeWeekdayChart(file *os.File, week model.WeekData) {
-	dayTotals := make(map[time.Weekday]float64)
-	for _, task := range week.Tasks {
-		for day, hours := range task.DayTotals {
-			dayTotals[day] += hours
-		}
-	}
-
+func weekdayColumns(week model.WeekData) ([]chartColumn, float64) {
 	days := weekDays(week)
 
-	var max float64
+	var peak float64
 	for _, day := range days {
-		if dayTotals[day] > max {
-			max = dayTotals[day]
-		}
+		peak = max(peak, week.ByDay[day].Total)
 	}
-	if max <= 0 {
-		return
+	if peak <= 0 {
+		return nil, 0
 	}
 
 	columns := make([]chartColumn, len(days))
 	for i, day := range days {
-		hours := dayTotals[day]
+		hours := week.ByDay[day].Total
 		columns[i] = chartColumn{
 			top:    day.String()[:3],
 			bottom: compactDuration(hours),
-			ratio:  hours / max,
+			ratio:  hours / peak,
 		}
 	}
+	return columns, peak
+}
 
-	writeVerticalChart(file, "Daily Trend", columns, formatDuration(max))
+func writeWeekdayChart(file *os.File, week model.WeekData) {
+	if columns, peak := weekdayColumns(week); peak > 0 {
+		writeVerticalChart(file, "Daily Trend", columns, formatDuration(peak))
+	}
 }
 
 // writeWeekTrend renders a week-over-week bar chart for a month/range report so

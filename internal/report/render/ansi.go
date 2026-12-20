@@ -51,21 +51,11 @@ func renderColorBar(ratio float64, color lipgloss.Color) string {
 
 // writeColorShareChart renders a labelled breakdown as a bordered table sorted
 // by time descending, with each row's share of the total.
-func writeColorShareChart(file *os.File, title string, values map[string]float64, total float64) {
-	rows := make([]chartRow, 0, len(values))
-	for label, hours := range values {
-		rows = append(rows, chartRow{label: label, hours: hours})
-	}
+func writeColorShareChart(file *os.File, title string, values model.Breakdown, total float64) {
+	rows := breakdownRows(values)
 	if len(rows) == 0 {
 		return
 	}
-
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].hours != rows[j].hours {
-			return rows[i].hours > rows[j].hours
-		}
-		return rows[i].label < rows[j].label
-	})
 
 	data := make([][]string, len(rows))
 	for i, r := range rows {
@@ -75,6 +65,8 @@ func writeColorShareChart(file *os.File, title string, values map[string]float64
 		}
 		data[i] = []string{
 			r.label,
+			formatDuration(r.areas["work"]),
+			formatDuration(r.areas["personal"]),
 			formatDuration(r.hours),
 			fmt.Sprintf("%.0f%%", pct),
 		}
@@ -86,7 +78,7 @@ func writeColorShareChart(file *os.File, title string, values map[string]float64
 	tbl := table.New().
 		Border(lipgloss.RoundedBorder()).
 		BorderStyle(lipgloss.NewStyle().Foreground(colorBorder)).
-		Headers(title, "Time", "Share").
+		Headers(title, "Work", "Personal", "Total", "Share").
 		Rows(data...).
 		StyleFunc(func(row, col int) lipgloss.Style {
 			if row == table.HeaderRow {
@@ -99,9 +91,9 @@ func writeColorShareChart(file *os.File, title string, values map[string]float64
 			switch col {
 			case 0:
 				style = style.Foreground(colorProject)
-			case 1:
+			case 1, 2:
 				style = style.Align(lipgloss.Right)
-			case 2:
+			case 3, 4:
 				style = style.Align(lipgloss.Right).Foreground(colorShare)
 			}
 			return style
@@ -187,35 +179,9 @@ func writeColorVerticalChart(file *os.File, title string, columns []chartColumn,
 
 // writeColorWeekdayChart renders a colored Sun–Sat column chart of daily totals.
 func writeColorWeekdayChart(file *os.File, week model.WeekData) {
-	dayTotals := make(map[time.Weekday]float64)
-	for _, task := range week.Tasks {
-		for day, hours := range task.DayTotals {
-			dayTotals[day] += hours
-		}
+	if columns, peak := weekdayColumns(week); peak > 0 {
+		writeColorVerticalChart(file, "Daily Trend", columns, formatDuration(peak))
 	}
-
-	days := weekDays(week)
-
-	var max float64
-	for _, day := range days {
-		if dayTotals[day] > max {
-			max = dayTotals[day]
-		}
-	}
-	if max <= 0 {
-		return
-	}
-
-	columns := make([]chartColumn, len(days))
-	for i, day := range days {
-		hours := dayTotals[day]
-		columns[i] = chartColumn{
-			top:    day.String()[:3],
-			bottom: compactDuration(hours),
-			ratio:  hours / max,
-		}
-	}
-	writeColorVerticalChart(file, "Daily Trend", columns, formatDuration(max))
 }
 
 // writeColorCategoryTable prints a category's tasks as a bordered table with
@@ -235,6 +201,8 @@ func writeColorCategoryTable(file *os.File, title string, tasks []model.TaskSumm
 		rows[i] = []string{
 			truncate(projectName(t), 24),
 			truncate(t.Description, 55),
+			formatDuration(t.ByArea["work"]),
+			formatDuration(t.ByArea["personal"]),
 			formatDuration(t.TotalTime),
 			fmt.Sprintf("%d", t.Sessions),
 		}
@@ -246,7 +214,7 @@ func writeColorCategoryTable(file *os.File, title string, tasks []model.TaskSumm
 	tbl := table.New().
 		Border(lipgloss.RoundedBorder()).
 		BorderStyle(lipgloss.NewStyle().Foreground(colorBorder)).
-		Headers("Project", "Task", "Time", "Sessions").
+		Headers("Project", "Task", "Work", "Personal", "Total", "Sessions").
 		Rows(rows...).
 		StyleFunc(func(row, col int) lipgloss.Style {
 			if row == table.HeaderRow {
@@ -259,7 +227,7 @@ func writeColorCategoryTable(file *os.File, title string, tasks []model.TaskSumm
 			switch col {
 			case 0:
 				style = style.Foreground(colorProject)
-			case 2, 3:
+			case 2, 3, 4, 5:
 				style = style.Align(lipgloss.Right)
 			}
 			return style
@@ -269,12 +237,10 @@ func writeColorCategoryTable(file *os.File, title string, tasks []model.TaskSumm
 	fmt.Fprintln(file)
 }
 
-func writeColorCategories(file *os.File, tasks []model.TaskSummary) {
-	categorized := groupTasksByCategory(tasks)
-	writeColorCategoryTable(file, "Dev", categorized[categoryDev])
-	writeColorCategoryTable(file, "Meetings", categorized[categoryMeetings])
-	writeColorCategoryTable(file, "Knowledge", categorized[categoryKnowledge])
-	writeColorCategoryTable(file, "Misc", categorized[categoryMisc])
+func writeColorCategories(file *os.File, groups []model.TaskGroup) {
+	for _, group := range groups {
+		writeColorCategoryTable(file, group.Title, group.Tasks)
+	}
 }
 
 // WeekReportANSI renders a week report as styled terminal output.
@@ -286,7 +252,6 @@ func WeekReportANSI(file *os.File, week model.WeekData, birthdayMonth time.Month
 
 	writeColorWeekdayChart(file, week)
 
-	writeColorShareChart(file, "Areas", week.ByArea, week.Total)
 	if len(week.ByProject) > 0 {
 		writeColorShareChart(file, "Projects", week.ByProject, week.Total)
 	}
@@ -294,12 +259,12 @@ func WeekReportANSI(file *os.File, week model.WeekData, birthdayMonth time.Month
 		writeColorShareChart(file, "Categories", week.ByTag, week.Total)
 	}
 
-	if len(week.Tasks) == 0 {
+	if len(week.ByProject) == 0 {
 		fmt.Fprintln(file, emptyStyle.Render("No entries found for this week."))
 		return
 	}
 
-	writeColorCategories(file, week.Tasks)
+	writeColorCategories(file, week.TaskGroups)
 }
 
 // writeColorWeekTrend renders a week-over-week chart: vertical columns when
@@ -368,8 +333,8 @@ func weekDateRange(start, end time.Time) string {
 func writeColorWeeklyCategoryMatrix(file *os.File, weeks []model.WeekData, birthdayMonth time.Month, birthdayDay int) {
 	categoryTotals := make(map[string]float64)
 	for _, w := range weeks {
-		for tag, hours := range w.ByTag {
-			categoryTotals[tag] += hours
+		for tag, totals := range w.ByTag {
+			categoryTotals[tag] += totals.Total
 		}
 	}
 	if len(categoryTotals) == 0 {
@@ -404,7 +369,7 @@ func writeColorWeeklyCategoryMatrix(file *os.File, weeks []model.WeekData, birth
 		row := make([]string, 0, len(categories)+2)
 		row = append(row, fmt.Sprintf("W%d (%s)", birthdayWeekNumber(w.Start, birthdayMonth, birthdayDay), weekDateRange(w.Start, w.End)))
 		for _, cat := range categories {
-			row = append(row, cell(w.ByTag[cat]))
+			row = append(row, cell(w.ByTag[cat].Total))
 		}
 		row = append(row, formatDuration(w.Total))
 		rows[i] = row
@@ -443,22 +408,6 @@ func writeColorWeeklyCategoryMatrix(file *os.File, weeks []model.WeekData, birth
 	fmt.Fprintln(file)
 }
 
-// aggregateWeeks rolls per-week category (tag) and project totals up to a
-// parent total.
-func aggregateWeeks(weeks []model.WeekData) (tags, projects map[string]float64) {
-	tags = make(map[string]float64)
-	projects = make(map[string]float64)
-	for _, week := range weeks {
-		for tag, hours := range week.ByTag {
-			tags[tag] += hours
-		}
-		for project, hours := range week.ByProject {
-			projects[project] += hours
-		}
-	}
-	return tags, projects
-}
-
 // MonthReportANSI renders a month report as styled terminal output.
 func MonthReportANSI(file *os.File, month model.MonthData, year int, birthdayMonth time.Month, birthdayDay int) {
 	fmt.Fprintln(file, titleStyle.Render(fmt.Sprintf("%s %d", month.Month.String(), year)))
@@ -469,7 +418,6 @@ func MonthReportANSI(file *os.File, month model.MonthData, year int, birthdayMon
 	if len(month.Weeks) > 0 {
 		writeColorWeekTrend(file, month.Weeks, birthdayMonth, birthdayDay)
 	}
-	writeColorShareChart(file, "Areas", month.ByArea, month.Total)
 	if len(projects) > 0 {
 		writeColorShareChart(file, "Projects", projects, month.Total)
 	}
@@ -483,6 +431,7 @@ func MonthReportANSI(file *os.File, month model.MonthData, year int, birthdayMon
 	}
 
 	writeColorWeeklyCategoryMatrix(file, month.Weeks, birthdayMonth, birthdayDay)
+	writeColorCategories(file, month.TaskGroups)
 }
 
 // RangeReportANSI renders a custom date-range report as styled terminal output.
@@ -496,7 +445,6 @@ func RangeReportANSI(file *os.File, report model.MonthData, start, end time.Time
 	if len(report.Weeks) > 0 {
 		writeColorWeekTrend(file, report.Weeks, birthdayMonth, birthdayDay)
 	}
-	writeColorShareChart(file, "Areas", report.ByArea, report.Total)
 	if len(projects) > 0 {
 		writeColorShareChart(file, "Projects", projects, report.Total)
 	}
@@ -510,6 +458,7 @@ func RangeReportANSI(file *os.File, report model.MonthData, start, end time.Time
 	}
 
 	writeColorWeeklyCategoryMatrix(file, report.Weeks, birthdayMonth, birthdayDay)
+	writeColorCategories(file, report.TaskGroups)
 }
 
 // DayReportANSI renders a single-day report as styled terminal output.
@@ -518,7 +467,6 @@ func DayReportANSI(file *os.File, report model.DayReport, birthdayMonth time.Mon
 	fmt.Fprintln(file, dateStyle.Render(report.Date.Format("Monday, Jan 2, 2006")))
 	fmt.Fprintf(file, "%s %s\n\n", projectStyle.Render("Total:"), totalStyle.Render(formatDuration(report.Total)))
 
-	writeColorShareChart(file, "Areas", report.ByArea, report.Total)
 	if len(report.ByProject) > 0 {
 		writeColorShareChart(file, "Projects", report.ByProject, report.Total)
 	}
@@ -526,10 +474,10 @@ func DayReportANSI(file *os.File, report model.DayReport, birthdayMonth time.Mon
 		writeColorShareChart(file, "Categories", report.ByTag, report.Total)
 	}
 
-	if len(report.Tasks) == 0 {
+	if len(report.ByProject) == 0 {
 		fmt.Fprintln(file, emptyStyle.Render("No entries found for this day."))
 		return
 	}
 
-	writeColorCategories(file, report.Tasks)
+	writeColorCategories(file, report.TaskGroups)
 }

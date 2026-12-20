@@ -30,6 +30,12 @@ func runReport(cfg timewarrior.TimewConfig, entries []timewarrior.Entry) error {
 	}
 
 	format := resolveFormat(cfg)
+	var categories []string
+	for _, tag := range []string{"dev", "meetings", "knowledge", "misc"} {
+		if cfg.HasTag(tag) {
+			categories = append(categories, tag)
+		}
+	}
 
 	start, hasStart := cfg.ReportStart()
 	end, hasEnd := cfg.ReportEnd()
@@ -49,7 +55,7 @@ func runReport(cfg timewarrior.TimewConfig, entries []timewarrior.Entry) error {
 				latest = e.End
 			}
 		}
-		data := build.RangeReport(entries, earliest, latest)
+		data := build.RangeReport(entries, earliest, latest, categories...)
 		if format == formatCompact {
 			render.CompactRangeReport(os.Stdout, data, earliest, latest, birthdayMonth, birthdayDay)
 		} else if format == formatColor {
@@ -67,7 +73,7 @@ func runReport(cfg timewarrior.TimewConfig, entries []timewarrior.Entry) error {
 
 	switch {
 	case days <= 1:
-		data := build.DayReport(entries, start)
+		data := build.DayReport(entries, start, categories...)
 		if format == formatCompact {
 			render.CompactDayReport(os.Stdout, data, birthdayMonth, birthdayDay)
 		} else if format == formatColor {
@@ -77,7 +83,7 @@ func runReport(cfg timewarrior.TimewConfig, entries []timewarrior.Entry) error {
 		}
 	case days <= 7:
 		// Timewarrior has already applied the requested range and tag filters.
-		data := build.WeekReport(entries, start, end)
+		data := build.WeekReport(entries, start, end, categories...)
 		if format == formatCompact {
 			render.CompactWeekReport(os.Stdout, data, birthdayMonth, birthdayDay)
 		} else if format == formatColor {
@@ -86,7 +92,7 @@ func runReport(cfg timewarrior.TimewConfig, entries []timewarrior.Entry) error {
 			render.WeekReport(os.Stdout, data, birthdayMonth, birthdayDay)
 		}
 	case isFullMonth:
-		data := build.MonthReport(entries, start.Month(), start.Year())
+		data := build.MonthReport(entries, start.Month(), start.Year(), categories...)
 		if format == formatCompact {
 			render.CompactMonthReport(os.Stdout, data, start.Year(), birthdayMonth, birthdayDay)
 		} else if format == formatColor {
@@ -95,7 +101,7 @@ func runReport(cfg timewarrior.TimewConfig, entries []timewarrior.Entry) error {
 			render.MonthReport(os.Stdout, data, start.Year(), birthdayMonth, birthdayDay)
 		}
 	default:
-		data := build.RangeReport(entries, start, end)
+		data := build.RangeReport(entries, start, end, categories...)
 		if format == formatCompact {
 			render.CompactRangeReport(os.Stdout, data, start, end, birthdayMonth, birthdayDay)
 		} else if format == formatColor {

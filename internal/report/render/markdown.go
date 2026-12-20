@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -14,27 +15,19 @@ func YearIndex(file *os.File, report model.YearReport) {
 	fmt.Fprintf(file, "# Time Report %d\n\n", report.Year)
 	fmt.Fprintf(file, "> **Total Tracked:** %s\n\n", formatDuration(report.Total))
 
-	yearTags := make(map[string]float64)
-	yearProjects := make(map[string]float64)
+	var weeks []model.WeekData
 	for _, month := range report.Months {
-		for _, week := range month.Weeks {
-			for tag, hours := range week.ByTag {
-				yearTags[tag] += hours
-			}
-			for project, hours := range week.ByProject {
-				yearProjects[project] += hours
-			}
-		}
+		weeks = append(weeks, month.Weeks...)
 	}
+	yearTags, yearProjects := aggregateWeeks(weeks)
 
-	writeShareChart(file, "Areas", report.ByArea, report.Total)
 	if len(yearProjects) > 0 {
-		writeProjectSummary(file, yearProjects, report.Total)
+		writeSummary(file, "Project", yearProjects, report.Total)
 		fmt.Fprintf(file, "\n")
 	}
 
 	if len(yearTags) > 0 {
-		writeTagSummary(file, yearTags, report.Total)
+		writeSummary(file, "Category", yearTags, report.Total)
 		fmt.Fprintf(file, "\n")
 	}
 
@@ -52,31 +45,22 @@ func MonthFile(file *os.File, month model.MonthData, year int, birthdayMonth tim
 	fmt.Fprintf(file, "> **Monthly Total:** %s\n\n", formatDuration(month.Total))
 	fmt.Fprintf(file, "---\n\n")
 
-	monthTags := make(map[string]float64)
-	monthProjects := make(map[string]float64)
-	for _, week := range month.Weeks {
-		for tag, hours := range week.ByTag {
-			monthTags[tag] += hours
-		}
-		for project, hours := range week.ByProject {
-			monthProjects[project] += hours
-		}
-	}
+	monthTags, monthProjects := aggregateWeeks(month.Weeks)
 
-	writeShareChart(file, "Areas", month.ByArea, month.Total)
 	if len(monthProjects) > 0 {
-		writeProjectSummary(file, monthProjects, month.Total)
+		writeSummary(file, "Project", monthProjects, month.Total)
 		fmt.Fprintf(file, "\n---\n\n")
 	}
 
 	if len(monthTags) > 0 {
-		writeTagSummary(file, monthTags, month.Total)
+		writeSummary(file, "Category", monthTags, month.Total)
 		fmt.Fprintf(file, "\n---\n\n")
 	}
 
 	for _, week := range month.Weeks {
 		WeekSection(file, week, birthdayMonth, birthdayDay)
 	}
+	writeTaskGroups(file, month.TaskGroups)
 }
 
 func DayReport(file *os.File, report model.DayReport, birthdayMonth time.Month, birthdayDay int) {
@@ -84,27 +68,21 @@ func DayReport(file *os.File, report model.DayReport, birthdayMonth time.Month, 
 	fmt.Fprintf(file, "> %s\n\n", report.Date.Format("Monday, Jan 2, 2006"))
 	fmt.Fprintf(file, "> **Daily Total:** %s\n\n", formatDuration(report.Total))
 
-	writeShareChart(file, "Areas", report.ByArea, report.Total)
 	if len(report.ByProject) > 0 {
-		writeProjectSummary(file, report.ByProject, report.Total)
+		writeSummary(file, "Project", report.ByProject, report.Total)
 		fmt.Fprintf(file, "\n")
 	}
 
 	if len(report.ByTag) > 0 {
-		writeTagSummary(file, report.ByTag, report.Total)
-		fmt.Fprintf(file, "\n---\n\n")
+		writeSummary(file, "Category", report.ByTag, report.Total)
 	}
 
-	if len(report.Tasks) == 0 {
+	if len(report.ByProject) == 0 {
 		fmt.Fprintf(file, "No entries found for this day.\n")
 		return
 	}
 
-	categorized := groupTasksByCategory(report.Tasks)
-	writeCategoryTable(file, "Dev", categorized[categoryDev])
-	writeCategoryTable(file, "Meetings", categorized[categoryMeetings])
-	writeCategoryTable(file, "Knowledge", categorized[categoryKnowledge])
-	writeCategoryTable(file, "Misc", categorized[categoryMisc])
+	writeTaskGroups(file, report.TaskGroups)
 }
 
 func WeekReport(file *os.File, week model.WeekData, birthdayMonth time.Month, birthdayDay int) {
@@ -118,7 +96,6 @@ func WeekReport(file *os.File, week model.WeekData, birthdayMonth time.Month, bi
 	writeWeekdayChart(file, week)
 	fmt.Fprintf(file, "\n")
 
-	writeShareChart(file, "Areas", week.ByArea, week.Total)
 	if len(week.ByProject) > 0 {
 		writeShareChart(file, "Projects", week.ByProject, week.Total)
 		fmt.Fprintf(file, "\n")
@@ -126,20 +103,17 @@ func WeekReport(file *os.File, week model.WeekData, birthdayMonth time.Month, bi
 
 	if len(week.ByTag) > 0 {
 		writeShareChart(file, "Categories", week.ByTag, week.Total)
-		fmt.Fprintf(file, "\n---\n\n")
+		fmt.Fprintln(file)
 	}
 
-	if len(week.Tasks) == 0 {
+	if len(week.ByProject) == 0 {
 		fmt.Fprintf(file, "No entries found for this week.\n")
 		return
 	}
 
-	categorized := groupTasksByCategory(week.Tasks)
-	days := weekDays(week)
-	writeCategoryWeekTable(file, "Dev", categorized[categoryDev], days)
-	writeCategoryWeekTable(file, "Meetings", categorized[categoryMeetings], days)
-	writeCategoryWeekTable(file, "Knowledge", categorized[categoryKnowledge], days)
-	writeCategoryWeekTable(file, "Misc", categorized[categoryMisc], days)
+	for _, group := range week.TaskGroups {
+		writeCategoryWeekTable(file, group.Title, group.Tasks, weekDays(week))
+	}
 }
 
 func MonthReport(file *os.File, month model.MonthData, year int, birthdayMonth time.Month, birthdayDay int) {
@@ -147,23 +121,13 @@ func MonthReport(file *os.File, month model.MonthData, year int, birthdayMonth t
 	fmt.Fprintf(file, "> **Monthly Total:** %s\n\n", formatDuration(month.Total))
 	fmt.Fprintf(file, "---\n\n")
 
-	monthTags := make(map[string]float64)
-	monthProjects := make(map[string]float64)
-	for _, week := range month.Weeks {
-		for tag, hours := range week.ByTag {
-			monthTags[tag] += hours
-		}
-		for project, hours := range week.ByProject {
-			monthProjects[project] += hours
-		}
-	}
+	monthTags, monthProjects := aggregateWeeks(month.Weeks)
 
 	if len(month.Weeks) > 0 {
 		writeWeekTrend(file, month.Weeks, birthdayMonth, birthdayDay)
 		fmt.Fprintf(file, "\n")
 	}
 
-	writeShareChart(file, "Areas", month.ByArea, month.Total)
 	if len(monthProjects) > 0 {
 		writeShareChart(file, "Projects", monthProjects, month.Total)
 		fmt.Fprintf(file, "\n---\n\n")
@@ -182,6 +146,7 @@ func MonthReport(file *os.File, month model.MonthData, year int, birthdayMonth t
 	for _, week := range month.Weeks {
 		WeekSection(file, week, birthdayMonth, birthdayDay)
 	}
+	writeTaskGroups(file, month.TaskGroups)
 }
 
 func RangeReport(file *os.File, report model.MonthData, start time.Time, end time.Time, birthdayMonth time.Month, birthdayDay int) {
@@ -189,23 +154,13 @@ func RangeReport(file *os.File, report model.MonthData, start time.Time, end tim
 	fmt.Fprintf(file, "> **Range Total:** %s\n\n", formatDuration(report.Total))
 	fmt.Fprintf(file, "---\n\n")
 
-	rangeTags := make(map[string]float64)
-	rangeProjects := make(map[string]float64)
-	for _, week := range report.Weeks {
-		for tag, hours := range week.ByTag {
-			rangeTags[tag] += hours
-		}
-		for project, hours := range week.ByProject {
-			rangeProjects[project] += hours
-		}
-	}
+	rangeTags, rangeProjects := aggregateWeeks(report.Weeks)
 
 	if len(report.Weeks) > 0 {
 		writeWeekTrend(file, report.Weeks, birthdayMonth, birthdayDay)
 		fmt.Fprintf(file, "\n")
 	}
 
-	writeShareChart(file, "Areas", report.ByArea, report.Total)
 	if len(rangeProjects) > 0 {
 		writeShareChart(file, "Projects", rangeProjects, report.Total)
 		fmt.Fprintf(file, "\n---\n\n")
@@ -224,6 +179,7 @@ func RangeReport(file *os.File, report model.MonthData, start time.Time, end tim
 	for _, week := range report.Weeks {
 		WeekSection(file, week, birthdayMonth, birthdayDay)
 	}
+	writeTaskGroups(file, report.TaskGroups)
 }
 
 func WeekSection(file *os.File, week model.WeekData, birthdayMonth time.Month, birthdayDay int) {
@@ -237,7 +193,6 @@ func WeekSection(file *os.File, week model.WeekData, birthdayMonth time.Month, b
 	writeWeekdayChart(file, week)
 	fmt.Fprintf(file, "\n")
 
-	writeShareChart(file, "Areas", week.ByArea, week.Total)
 	if len(week.ByProject) > 0 {
 		writeShareChart(file, "Projects", week.ByProject, week.Total)
 		fmt.Fprintf(file, "\n")
@@ -245,15 +200,6 @@ func WeekSection(file *os.File, week model.WeekData, birthdayMonth time.Month, b
 
 	if len(week.ByTag) > 0 {
 		writeShareChart(file, "Categories", week.ByTag, week.Total)
-		fmt.Fprintf(file, "\n---\n\n")
-	}
-
-	if len(week.Tasks) > 0 {
-		categorized := groupTasksByCategory(week.Tasks)
-		writeCategoryTable(file, "Dev", categorized[categoryDev])
-		writeCategoryTable(file, "Meetings", categorized[categoryMeetings])
-		writeCategoryTable(file, "Knowledge", categorized[categoryKnowledge])
-		writeCategoryTable(file, "Misc", categorized[categoryMisc])
 	}
 
 	fmt.Fprintf(file, "---\n\n")
@@ -374,53 +320,10 @@ func sumTaskHours(tasks []model.TaskSummary) float64 {
 	return total
 }
 
-type taskCategory string
-
-const (
-	categoryDev       taskCategory = "dev"
-	categoryMeetings  taskCategory = "meetings"
-	categoryKnowledge taskCategory = "knowledge"
-	categoryMisc      taskCategory = "misc"
-)
-
-func groupTasksByCategory(tasks []model.TaskSummary) map[taskCategory][]model.TaskSummary {
-	categorized := map[taskCategory][]model.TaskSummary{
-		categoryDev:       {},
-		categoryMeetings:  {},
-		categoryKnowledge: {},
-		categoryMisc:      {},
+func writeTaskGroups(file *os.File, groups []model.TaskGroup) {
+	for _, group := range groups {
+		writeCategoryTable(file, group.Title, group.Tasks)
 	}
-
-	for _, task := range tasks {
-		matched := false
-		for tag := range task.Tags {
-			switch strings.ToLower(tag) {
-			case string(categoryDev):
-				categorized[categoryDev] = append(categorized[categoryDev], task)
-				matched = true
-			case string(categoryMeetings):
-				categorized[categoryMeetings] = append(categorized[categoryMeetings], task)
-				matched = true
-			case string(categoryKnowledge):
-				categorized[categoryKnowledge] = append(categorized[categoryKnowledge], task)
-				matched = true
-			case string(categoryMisc):
-				categorized[categoryMisc] = append(categorized[categoryMisc], task)
-				matched = true
-			}
-		}
-		if !matched {
-			categorized[categoryMisc] = append(categorized[categoryMisc], task)
-		}
-	}
-
-	for category := range categorized {
-		sort.Slice(categorized[category], func(i, j int) bool {
-			return categorized[category][i].TotalTime > categorized[category][j].TotalTime
-		})
-	}
-
-	return categorized
 }
 
 func writeCategoryTable(file *os.File, title string, tasks []model.TaskSummary) {
@@ -433,12 +336,14 @@ func writeCategoryTable(file *os.File, title string, tasks []model.TaskSummary) 
 
 	sorted := sortTasksByProject(tasks)
 
-	fmt.Fprintf(file, "| Project | Task | Time | Sessions |\n")
-	fmt.Fprintf(file, "|:--------|:-----|-----:|---------:|\n")
+	fmt.Fprintf(file, "| Project | Task | Work | Personal | Total | Sessions |\n")
+	fmt.Fprintf(file, "|:--------|:-----|-----:|---------:|------:|---------:|\n")
 	for _, t := range sorted {
-		fmt.Fprintf(file, "| %s | %s | %s | %d |\n",
+		fmt.Fprintf(file, "| %s | %s | %s | %s | %s | %d |\n",
 			truncate(projectName(t), 24),
 			truncate(t.Description, 55),
+			formatDuration(t.ByArea["work"]),
+			formatDuration(t.ByArea["personal"]),
 			formatDuration(t.TotalTime),
 			t.Sessions)
 	}
@@ -455,15 +360,17 @@ func writeCategoryWeekTable(file *os.File, title string, tasks []model.TaskSumma
 
 	sorted := sortTasksByProject(tasks)
 
-	fmt.Fprint(file, "| Project | Task | Time |")
+	fmt.Fprint(file, "| Project | Task | Work | Personal | Total |")
 	for _, day := range days {
 		fmt.Fprintf(file, " %s |", day.String()[:3])
 	}
-	fmt.Fprintf(file, "\n|:--------|:-----|-----:|%s\n", strings.Repeat("----:|", len(days)))
+	fmt.Fprintf(file, "\n|:--------|:-----|-----:|---------:|------:|%s\n", strings.Repeat("----:|", len(days)))
 	for _, t := range sorted {
-		fmt.Fprintf(file, "| %s | %s | %s |",
+		fmt.Fprintf(file, "| %s | %s | %s | %s | %s |",
 			truncate(projectName(t), 24),
 			truncate(t.Description, 55),
+			formatDuration(t.ByArea["work"]),
+			formatDuration(t.ByArea["personal"]),
 			formatDuration(t.TotalTime))
 		for _, day := range days {
 			fmt.Fprintf(file, " %s |", formatDayHours(t, day))
@@ -504,54 +411,24 @@ func sortTasksByProject(tasks []model.TaskSummary) []model.TaskSummary {
 	return sorted
 }
 
-func writeTagSummary(file *os.File, tags map[string]float64, total float64) {
-	var tagList []string
-	for tag := range tags {
-		tagList = append(tagList, tag)
-	}
-	sort.Slice(tagList, func(i, j int) bool {
-		return tags[tagList[i]] > tags[tagList[j]]
-	})
-
-	fmt.Fprintf(file, "| Category | Time | Share |\n")
-	fmt.Fprintf(file, "|:---------|-----:|------:|\n")
-
-	for _, tag := range tagList {
-		hours := tags[tag]
+func writeSummary(file *os.File, title string, values model.Breakdown, total float64) {
+	fmt.Fprintf(file, "| %s | Work | Personal | Total | Share |\n", title)
+	fmt.Fprintln(file, "|:---------|-----:|---------:|------:|------:|")
+	for _, row := range breakdownRows(values) {
 		pct := 0.0
 		if total > 0 {
-			pct = (hours / total) * 100
+			pct = (row.hours / total) * 100
 		}
-		fmt.Fprintf(file, "| %s | %s | %.0f%% |\n", strings.ReplaceAll(tag, "|", "\\|"), formatDuration(hours), pct)
-	}
-	fmt.Fprintf(file, "\n")
-}
-
-func writeProjectSummary(file *os.File, projects map[string]float64, total float64) {
-	var projectList []string
-	for project := range projects {
-		projectList = append(projectList, project)
-	}
-	sort.Slice(projectList, func(i, j int) bool {
-		return projects[projectList[i]] > projects[projectList[j]]
-	})
-
-	fmt.Fprintf(file, "| Project | Time | Share |\n")
-	fmt.Fprintf(file, "|:--------|-----:|------:|\n")
-
-	for _, project := range projectList {
-		hours := projects[project]
-		pct := 0.0
-		if total > 0 {
-			pct = (hours / total) * 100
-		}
-		fmt.Fprintf(file, "| %s | %s | %.0f%% |\n", strings.ReplaceAll(project, "|", "\\|"), formatDuration(hours), pct)
+		fmt.Fprintf(file, "| %s | %s | %s | %s | %.0f%% |\n", strings.ReplaceAll(row.label, "|", "\\|"),
+			formatDuration(row.areas["work"]), formatDuration(row.areas["personal"]), formatDuration(row.hours), pct)
 	}
 	fmt.Fprintf(file, "\n")
 }
 
 func formatDuration(hours float64) string {
-	totalMinutes := int(hours * 60)
+	// Recover Timewarrior's whole seconds before truncating to minutes.
+	// Summed fractional hours can fall just below an exact minute.
+	totalMinutes := int(math.Round(hours*3600)) / 60
 	h := totalMinutes / 60
 	m := totalMinutes % 60
 

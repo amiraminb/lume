@@ -69,7 +69,7 @@ func yearReportFromEntries(entries []timewarrior.Entry, year int) model.YearRepo
 	}
 }
 
-func WeekReport(entries []timewarrior.Entry, start, end time.Time) model.WeekData {
+func WeekReport(entries []timewarrior.Entry, start, end time.Time, categories ...string) model.WeekData {
 	var weekEntries []timewarrior.Entry
 	for _, e := range entries {
 		if !e.Start.Before(start) && e.Start.Before(end) {
@@ -77,28 +77,33 @@ func WeekReport(entries []timewarrior.Entry, start, end time.Time) model.WeekDat
 		}
 	}
 
-	tasks := aggregateByDescription(weekEntries)
-	byTag := aggregateByTag(weekEntries)
-	byProject := aggregateByProject(weekEntries)
+	byTag, byProject := breakdowns(weekEntries)
 
+	byDay := make(map[time.Weekday]model.Totals)
 	var total float64
 	for _, e := range weekEntries {
-		total += e.Duration().Hours()
+		weekday := e.Start.Weekday()
+		day := byDay[weekday]
+		hours := e.Duration().Hours()
+		day.Add(areaFromTags(e.Tags), hours)
+		byDay[weekday] = day
+		total += hours
 	}
 
 	return model.WeekData{
-		WeekNum:   weekNumber(start),
-		Start:     start,
-		End:       end.Add(-time.Second),
-		Tasks:     tasks,
-		ByTag:     byTag,
-		ByProject: byProject,
-		ByArea:    aggregateByArea(weekEntries),
-		Total:     total,
+		WeekNum:    weekNumber(start),
+		Start:      start,
+		End:        end.Add(-time.Second),
+		TaskGroups: taskGroups(weekEntries, categories),
+		ByDay:      byDay,
+		ByTag:      byTag,
+		ByProject:  byProject,
+		ByArea:     aggregateByArea(weekEntries),
+		Total:      total,
 	}
 }
 
-func MonthReport(entries []timewarrior.Entry, month time.Month, year int) model.MonthData {
+func MonthReport(entries []timewarrior.Entry, month time.Month, year int, categories ...string) model.MonthData {
 	var monthEntries []timewarrior.Entry
 	for _, e := range entries {
 		if e.Start.Year() == year && e.Start.Month() == month {
@@ -113,14 +118,15 @@ func MonthReport(entries []timewarrior.Entry, month time.Month, year int) model.
 	}
 
 	return model.MonthData{
-		Month:  month,
-		Weeks:  weeks,
-		ByArea: aggregateByArea(monthEntries),
-		Total:  total,
+		Month:      month,
+		Weeks:      weeks,
+		TaskGroups: taskGroups(monthEntries, categories),
+		ByArea:     aggregateByArea(monthEntries),
+		Total:      total,
 	}
 }
 
-func DayReport(entries []timewarrior.Entry, date time.Time) model.DayReport {
+func DayReport(entries []timewarrior.Entry, date time.Time, categories ...string) model.DayReport {
 	start := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
 	end := start.AddDate(0, 0, 1)
 
@@ -131,25 +137,23 @@ func DayReport(entries []timewarrior.Entry, date time.Time) model.DayReport {
 		}
 	}
 
-	tasks := aggregateByDescription(dayEntries)
-	byTag := aggregateByTag(dayEntries)
-	byProject := aggregateByProject(dayEntries)
+	byTag, byProject := breakdowns(dayEntries)
 	var total float64
 	for _, e := range dayEntries {
 		total += e.Duration().Hours()
 	}
 
 	return model.DayReport{
-		Date:      start,
-		Tasks:     tasks,
-		ByTag:     byTag,
-		ByProject: byProject,
-		ByArea:    aggregateByArea(dayEntries),
-		Total:     total,
+		Date:       start,
+		TaskGroups: taskGroups(dayEntries, categories),
+		ByTag:      byTag,
+		ByProject:  byProject,
+		ByArea:     aggregateByArea(dayEntries),
+		Total:      total,
 	}
 }
 
-func RangeReport(entries []timewarrior.Entry, start time.Time, end time.Time) model.MonthData {
+func RangeReport(entries []timewarrior.Entry, start time.Time, end time.Time, categories ...string) model.MonthData {
 	var rangeEntries []timewarrior.Entry
 	for _, e := range entries {
 		if !e.Start.Before(start) && e.Start.Before(end) {
@@ -164,9 +168,10 @@ func RangeReport(entries []timewarrior.Entry, start time.Time, end time.Time) mo
 	}
 
 	return model.MonthData{
-		Weeks:  weeks,
-		ByArea: aggregateByArea(rangeEntries),
-		Total:  total,
+		Weeks:      weeks,
+		TaskGroups: taskGroups(rangeEntries, categories),
+		ByArea:     aggregateByArea(rangeEntries),
+		Total:      total,
 	}
 }
 
@@ -209,6 +214,28 @@ func groupByWeek(entries []timewarrior.Entry) []model.WeekData {
 	return weeks
 }
 
+// Build details once for the requested span, even if its summary spans many weeks.
+func taskGroups(entries []timewarrior.Entry, categories []string) []model.TaskGroup {
+	if len(categories) == 0 {
+		return nil
+	}
+	tasks := aggregateByDescription(entries)
+	var groups []model.TaskGroup
+	for _, category := range categories {
+		var matches []model.TaskSummary
+		for _, task := range tasks {
+			if task.Tags[category] {
+				matches = append(matches, task)
+			}
+		}
+		if len(matches) > 0 {
+			title := strings.ToUpper(category[:1]) + category[1:]
+			groups = append(groups, model.TaskGroup{Title: title, Tasks: matches})
+		}
+	}
+	return groups
+}
+
 func aggregateByDescription(entries []timewarrior.Entry) []model.TaskSummary {
 	type taskKey struct{ project, description, categories string }
 	taskMap := make(map[taskKey]*model.TaskSummary)
@@ -220,7 +247,7 @@ func aggregateByDescription(entries []timewarrior.Entry) []model.TaskSummary {
 		}
 		project := projectFromTags(e.Tags)
 		// A description reused in two categories must not contribute its
-		// combined hours to both task groups. Area is a separate breakdown.
+		// combined hours to both task groups. Areas share a single task row.
 		categories := categoryTags(e.Tags)
 		sort.Strings(categories)
 		key := taskKey{project, desc, strings.Join(categories, "\x00")}
@@ -229,14 +256,17 @@ func aggregateByDescription(entries []timewarrior.Entry) []model.TaskSummary {
 			taskMap[key] = &model.TaskSummary{
 				Description: desc,
 				Project:     project,
+				ByArea:      make(map[string]float64),
 				Tags:        make(map[string]bool),
 				DayTotals:   make(map[time.Weekday]float64),
 			}
 		}
-		taskMap[key].TotalTime += e.Duration().Hours()
+		hours := e.Duration().Hours()
+		taskMap[key].TotalTime += hours
+		taskMap[key].ByArea[areaFromTags(e.Tags)] += hours
 		taskMap[key].Sessions++
 		weekday := e.Start.Weekday()
-		taskMap[key].DayTotals[weekday] += e.Duration().Hours()
+		taskMap[key].DayTotals[weekday] += hours
 		for _, tag := range categories {
 			taskMap[key].Tags[tag] = true
 		}
@@ -254,26 +284,32 @@ func aggregateByDescription(entries []timewarrior.Entry) []model.TaskSummary {
 	return tasks
 }
 
-func aggregateByProject(entries []timewarrior.Entry) map[string]float64 {
-	projectTime := make(map[string]float64)
+func breakdowns(entries []timewarrior.Entry) (model.Breakdown, model.Breakdown) {
+	tags, projects := make(model.Breakdown), make(model.Breakdown)
 	for _, e := range entries {
-		project := projectFromTags(e.Tags)
-		projectTime[project] += e.Duration().Hours()
+		area, hours := areaFromTags(e.Tags), e.Duration().Hours()
+		projects.Add(projectFromTags(e.Tags), area, hours)
+		for _, tag := range categoryTags(e.Tags) {
+			tags.Add(tag, area, hours)
+		}
 	}
-	return projectTime
+	return tags, projects
+}
+
+func areaFromTags(tags []string) string {
+	for _, tag := range tags {
+		if name, ok := strings.CutPrefix(tag, "area:"); ok && name != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 func aggregateByArea(entries []timewarrior.Entry) map[string]float64 {
 	areas := make(map[string]float64)
 	var unassigned float64
 	for _, e := range entries {
-		area := ""
-		for _, tag := range e.Tags {
-			if name, ok := strings.CutPrefix(tag, "area:"); ok && name != "" {
-				area = name
-				break
-			}
-		}
+		area := areaFromTags(e.Tags)
 		if area == "" {
 			unassigned += e.Duration().Hours()
 		} else {
@@ -298,16 +334,6 @@ func categoryTags(tags []string) []string {
 		return []string{"untagged"}
 	}
 	return categories
-}
-
-func aggregateByTag(entries []timewarrior.Entry) map[string]float64 {
-	tagTime := make(map[string]float64)
-	for _, e := range entries {
-		for _, tag := range categoryTags(e.Tags) {
-			tagTime[tag] += e.Duration().Hours()
-		}
-	}
-	return tagTime
 }
 
 func projectFromTags(tags []string) string {

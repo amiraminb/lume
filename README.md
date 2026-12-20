@@ -35,10 +35,17 @@ make install
 timew lume :day                           # Today
 timew lume :week                          # This week
 timew lume :month                         # This month
+timew lume :week area:work                # Only work intervals
+timew lume :month area:personal           # Only personal intervals
 timew lume 2025-01-15 - 2025-01-16        # Specific day
 timew lume 2025-01 - 2025-02              # Specific month
 timew lume 2025-01-01 - 2025-06-01        # Custom range
 ```
+
+Use one `area:<name>` tag per interval to see **Areas** alongside Projects
+and Categories. For example, `dev project:site area:work` counts once in
+each breakdown. With mixed data, entries without an area appear as
+`unassigned`. With no area tags, the Areas section is omitted.
 
 Report type is auto-detected from the date span:
 

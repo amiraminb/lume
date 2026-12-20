@@ -18,18 +18,21 @@ type WeekData struct {
 	Tasks     []TaskSummary
 	ByTag     map[string]float64
 	ByProject map[string]float64
+	ByArea    map[string]float64
 	Total     float64
 }
 
 type MonthData struct {
-	Month time.Month
-	Weeks []WeekData
-	Total float64
+	Month  time.Month
+	Weeks  []WeekData
+	ByArea map[string]float64
+	Total  float64
 }
 
 type YearReport struct {
 	Year   int
 	Months []MonthData
+	ByArea map[string]float64
 	Total  float64
 }
 
@@ -38,5 +41,6 @@ type DayReport struct {
 	Tasks     []TaskSummary
 	ByTag     map[string]float64
 	ByProject map[string]float64
+	ByArea    map[string]float64
 	Total     float64
 }

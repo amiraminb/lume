@@ -194,10 +194,7 @@ func writeColorWeekdayChart(file *os.File, week model.WeekData) {
 		}
 	}
 
-	days := []time.Weekday{
-		time.Sunday, time.Monday, time.Tuesday, time.Wednesday,
-		time.Thursday, time.Friday, time.Saturday,
-	}
+	days := weekDays(week)
 
 	var max float64
 	for _, day := range days {
@@ -289,6 +286,7 @@ func WeekReportANSI(file *os.File, week model.WeekData, birthdayMonth time.Month
 
 	writeColorWeekdayChart(file, week)
 
+	writeColorShareChart(file, "Areas", week.ByArea, week.Total)
 	if len(week.ByProject) > 0 {
 		writeColorShareChart(file, "Projects", week.ByProject, week.Total)
 	}
@@ -471,6 +469,7 @@ func MonthReportANSI(file *os.File, month model.MonthData, year int, birthdayMon
 	if len(month.Weeks) > 0 {
 		writeColorWeekTrend(file, month.Weeks, birthdayMonth, birthdayDay)
 	}
+	writeColorShareChart(file, "Areas", month.ByArea, month.Total)
 	if len(projects) > 0 {
 		writeColorShareChart(file, "Projects", projects, month.Total)
 	}
@@ -497,6 +496,7 @@ func RangeReportANSI(file *os.File, report model.MonthData, start, end time.Time
 	if len(report.Weeks) > 0 {
 		writeColorWeekTrend(file, report.Weeks, birthdayMonth, birthdayDay)
 	}
+	writeColorShareChart(file, "Areas", report.ByArea, report.Total)
 	if len(projects) > 0 {
 		writeColorShareChart(file, "Projects", projects, report.Total)
 	}
@@ -518,6 +518,7 @@ func DayReportANSI(file *os.File, report model.DayReport, birthdayMonth time.Mon
 	fmt.Fprintln(file, dateStyle.Render(report.Date.Format("Monday, Jan 2, 2006")))
 	fmt.Fprintf(file, "%s %s\n\n", projectStyle.Render("Total:"), totalStyle.Render(formatDuration(report.Total)))
 
+	writeColorShareChart(file, "Areas", report.ByArea, report.Total)
 	if len(report.ByProject) > 0 {
 		writeColorShareChart(file, "Projects", report.ByProject, report.Total)
 	}

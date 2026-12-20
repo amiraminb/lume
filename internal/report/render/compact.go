@@ -18,6 +18,7 @@ func CompactDayReport(file *os.File, report model.DayReport, birthdayMonth time.
 		dateStyle.Render(report.Date.Format("Mon, Jan 2")),
 		totalStyle.Render(formatDuration(report.Total)))
 
+	writeCompactBreakdownLines(file, "Areas", report.ByArea, report.Total)
 	writeCompactBreakdownLines(file, "Projects", report.ByProject, report.Total)
 	writeCompactBreakdownLines(file, "Categories", report.ByTag, report.Total)
 	writeCompactTaskGroups(file, report.Tasks)
@@ -37,6 +38,7 @@ func CompactWeekReport(file *os.File, week model.WeekData, birthdayMonth time.Mo
 		totalStyle.Render(formatDuration(week.Total)))
 
 	writeCompactDailyTotals(file, week)
+	writeCompactBreakdownLines(file, "Areas", week.ByArea, week.Total)
 	writeCompactBreakdownLines(file, "Projects", week.ByProject, week.Total)
 	writeCompactBreakdownLines(file, "Categories", week.ByTag, week.Total)
 	writeCompactTaskGroups(file, week.Tasks)
@@ -55,6 +57,7 @@ func CompactMonthReport(file *os.File, month model.MonthData, year int, birthday
 
 	writeCompactWeekTotals(file, month.Weeks, birthdayMonth, birthdayDay)
 	tags, projects := aggregateWeeks(month.Weeks)
+	writeCompactBreakdownLines(file, "Areas", month.ByArea, month.Total)
 	writeCompactBreakdownLines(file, "Projects", projects, month.Total)
 	writeCompactBreakdownLines(file, "Categories", tags, month.Total)
 
@@ -71,6 +74,7 @@ func CompactRangeReport(file *os.File, report model.MonthData, start, end time.T
 
 	writeCompactWeekTotals(file, report.Weeks, birthdayMonth, birthdayDay)
 	tags, projects := aggregateWeeks(report.Weeks)
+	writeCompactBreakdownLines(file, "Areas", report.ByArea, report.Total)
 	writeCompactBreakdownLines(file, "Projects", projects, report.Total)
 	writeCompactBreakdownLines(file, "Categories", tags, report.Total)
 
@@ -146,10 +150,7 @@ func writeCompactDailyTotals(file *os.File, week model.WeekData) {
 	for _, hours := range totals {
 		durationWidth = max(durationWidth, len(formatDuration(hours)))
 	}
-	for _, day := range []time.Weekday{
-		time.Sunday, time.Monday, time.Tuesday, time.Wednesday,
-		time.Thursday, time.Friday, time.Saturday,
-	} {
+	for _, day := range weekDays(week) {
 		if totals[day] > 0 {
 			duration := fmt.Sprintf("%*s", durationWidth, formatDuration(totals[day]))
 			fmt.Fprintf(file, "  %-3s  %s\n", day.String()[:3], shareStyle.Render(duration))

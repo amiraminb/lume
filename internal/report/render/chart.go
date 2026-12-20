@@ -227,8 +227,15 @@ func writeShareChart(file *os.File, title string, values map[string]float64, tot
 	fmt.Fprintf(file, "```\n")
 }
 
-// writeWeekdayChart renders a Sun–Sat bar chart of daily totals for a single
-// week so the within-week rhythm is visible at a glance.
+// Timewarrior's week can start on a different day than Lume's calendar weeks.
+func weekDays(week model.WeekData) []time.Weekday {
+	var days []time.Weekday
+	for date := week.Start; !date.After(week.End); date = date.AddDate(0, 0, 1) {
+		days = append(days, date.Weekday())
+	}
+	return days
+}
+
 func writeWeekdayChart(file *os.File, week model.WeekData) {
 	dayTotals := make(map[time.Weekday]float64)
 	for _, task := range week.Tasks {
@@ -237,10 +244,7 @@ func writeWeekdayChart(file *os.File, week model.WeekData) {
 		}
 	}
 
-	days := []time.Weekday{
-		time.Sunday, time.Monday, time.Tuesday, time.Wednesday,
-		time.Thursday, time.Friday, time.Saturday,
-	}
+	days := weekDays(week)
 
 	var max float64
 	for _, day := range days {

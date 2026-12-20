@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/amiraminb/lume/internal/report/build"
@@ -77,11 +76,8 @@ func runReport(cfg timewarrior.TimewConfig, entries []timewarrior.Entry) error {
 			render.DayReport(os.Stdout, data, birthdayMonth, birthdayDay)
 		}
 	case days <= 7:
-		allEntries, err := loadAllEntries(cfg)
-		if err != nil {
-			return err
-		}
-		data := build.WeekReport(allEntries, start)
+		// Timewarrior has already applied the requested range and tag filters.
+		data := build.WeekReport(entries, start, end)
 		if format == formatCompact {
 			render.CompactWeekReport(os.Stdout, data, birthdayMonth, birthdayDay)
 		} else if format == formatColor {
@@ -134,23 +130,4 @@ func resolveFormat(cfg timewarrior.TimewConfig) string {
 		}
 	}
 	return formatColor
-}
-
-func loadAllEntries(cfg timewarrior.TimewConfig) ([]timewarrior.Entry, error) {
-	dataDir := resolveDataDir(cfg)
-	if dataDir == "" {
-		return nil, fmt.Errorf("cannot determine timewarrior data directory")
-	}
-	return timewarrior.ParseDataDir(dataDir)
-}
-
-func resolveDataDir(cfg timewarrior.TimewConfig) string {
-	if db := cfg.Get("temp.db"); db != "" {
-		return filepath.Join(db, "data")
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".config", "timewarrior", "data")
 }

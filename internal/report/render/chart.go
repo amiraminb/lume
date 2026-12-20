@@ -226,13 +226,13 @@ func writeShareChart(file *os.File, title string, values model.Breakdown, total 
 
 	fmt.Fprintf(file, "**%s**\n\n", title)
 	fmt.Fprintf(file, "```\n")
-	fmt.Fprintf(file, "%*s  %9s  %9s  %9s  %5s\n", labelWidth+2+barWidth, "", "Work", "Personal", "Total", "Share")
+	fmt.Fprintf(file, "%*s  %-9s  %-9s  %-9s  %s\n", labelWidth+2+barWidth, "", "Work", "Personal", "Total", "Share")
 	for _, r := range rows {
 		pct := 0.0
 		if total > 0 {
 			pct = (r.hours / total) * 100
 		}
-		fmt.Fprintf(file, "%-*s  %s  %9s  %9s  %9s  %4.0f%%\n",
+		fmt.Fprintf(file, "%-*s  %s  %-9s  %-9s  %-9s  %.0f%%\n",
 			labelWidth, r.label,
 			renderBar(r.hours/maxHours),
 			formatDuration(r.areas["work"]),

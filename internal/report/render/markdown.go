@@ -244,7 +244,7 @@ func writeWeekTasks(file *os.File, tasks []model.TaskSummary) {
 			fmt.Fprintf(file, "**Project Subtotal:** %s\n\n", formatDuration(projectTotal))
 
 			fmt.Fprintf(file, "| Task | Time | Sessions |\n")
-			fmt.Fprintf(file, "|:-----|-----:|---------:|\n")
+			fmt.Fprintf(file, "|:-----|:-----|:---------|\n")
 
 			for _, t := range projectTasks {
 				fmt.Fprintf(file, "| %s | %s | %d |\n",
@@ -337,7 +337,7 @@ func writeCategoryTable(file *os.File, title string, tasks []model.TaskSummary) 
 	sorted := sortTasksByProject(tasks)
 
 	fmt.Fprintf(file, "| Project | Task | Work | Personal | Total | Sessions |\n")
-	fmt.Fprintf(file, "|:--------|:-----|-----:|---------:|------:|---------:|\n")
+	fmt.Fprintf(file, "|:--------|:-----|:-----|:---------|:------|:---------|\n")
 	for _, t := range sorted {
 		fmt.Fprintf(file, "| %s | %s | %s | %s | %s | %d |\n",
 			truncate(projectName(t), 24),
@@ -364,7 +364,7 @@ func writeCategoryWeekTable(file *os.File, title string, tasks []model.TaskSumma
 	for _, day := range days {
 		fmt.Fprintf(file, " %s |", day.String()[:3])
 	}
-	fmt.Fprintf(file, "\n|:--------|:-----|-----:|---------:|------:|%s\n", strings.Repeat("----:|", len(days)))
+	fmt.Fprintf(file, "\n|:--------|:-----|:-----|:---------|:------|%s\n", strings.Repeat(":----|", len(days)))
 	for _, t := range sorted {
 		fmt.Fprintf(file, "| %s | %s | %s | %s | %s |",
 			truncate(projectName(t), 24),
@@ -413,7 +413,7 @@ func sortTasksByProject(tasks []model.TaskSummary) []model.TaskSummary {
 
 func writeSummary(file *os.File, title string, values model.Breakdown, total float64) {
 	fmt.Fprintf(file, "| %s | Work | Personal | Total | Share |\n", title)
-	fmt.Fprintln(file, "|:---------|-----:|---------:|------:|------:|")
+	fmt.Fprintln(file, "|:---------|:-----|:---------|:------|:------|")
 	for _, row := range breakdownRows(values) {
 		pct := 0.0
 		if total > 0 {

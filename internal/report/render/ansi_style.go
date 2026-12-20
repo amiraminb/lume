@@ -20,11 +20,12 @@ func init() {
 
 const (
 	colorTitle       = lipgloss.Color("231") // bright white — report title
-	colorHeader      = lipgloss.Color("74")  // steel cyan — section headers
-	colorTableHeader = lipgloss.Color("179") // dim yellow — table column headers
+	colorHeader      = colorTitle
+	colorTableHeader = colorHeader
+	colorArea        = lipgloss.Color("67")  // muted slate blue — work and personal durations
 	colorTotal       = lipgloss.Color("72")  // green — totals (matches share)
 	colorShare       = lipgloss.Color("72")  // green — share percentages and chart values
-	colorAccent      = lipgloss.Color("67")  // steel blue — trend bars (matches section headers)
+	colorAccent      = lipgloss.Color("67")  // steel blue — trend bars
 	colorProject     = lipgloss.Color("253") // whitish — project/category labels, bars, "Total:" label
 	colorDate        = lipgloss.Color("252") // light gray — date subtitles
 	colorBorder      = lipgloss.Color("240") // gray — table borders
@@ -36,6 +37,7 @@ var (
 	titleStyle          = lipgloss.NewStyle().Bold(true).Foreground(colorTitle)
 	subtleStyle         = lipgloss.NewStyle().Foreground(colorSubtle)
 	dateStyle           = lipgloss.NewStyle().Foreground(colorDate)
+	areaStyle           = lipgloss.NewStyle().Foreground(colorArea)
 	totalStyle          = lipgloss.NewStyle().Bold(true).Foreground(colorTotal)
 	headerStyle         = lipgloss.NewStyle().Bold(true).Foreground(colorHeader)
 	categoryHeaderStyle = lipgloss.NewStyle().Bold(true).Foreground(colorTableHeader)

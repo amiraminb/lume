@@ -82,9 +82,6 @@ func writeColorShareChart(file *os.File, title string, values model.Breakdown, t
 		Rows(data...).
 		StyleFunc(func(row, col int) lipgloss.Style {
 			if row == table.HeaderRow {
-				if col >= 1 {
-					return headerCell.Align(lipgloss.Right)
-				}
 				return headerCell
 			}
 			style := baseCell
@@ -92,9 +89,11 @@ func writeColorShareChart(file *os.File, title string, values model.Breakdown, t
 			case 0:
 				style = style.Foreground(colorProject)
 			case 1, 2:
-				style = style.Align(lipgloss.Right)
-			case 3, 4:
-				style = style.Align(lipgloss.Right).Foreground(colorShare)
+				style = areaStyle.Padding(0, 1)
+			case 3:
+				style = totalStyle.Padding(0, 1)
+			case 4:
+				style = style.Foreground(colorShare)
 			}
 			return style
 		})
@@ -218,17 +217,16 @@ func writeColorCategoryTable(file *os.File, title string, tasks []model.TaskSumm
 		Rows(rows...).
 		StyleFunc(func(row, col int) lipgloss.Style {
 			if row == table.HeaderRow {
-				if col >= 2 {
-					return headerCell.Align(lipgloss.Right)
-				}
 				return headerCell
 			}
 			style := baseCell
 			switch col {
 			case 0:
 				style = style.Foreground(colorProject)
-			case 2, 3, 4, 5:
-				style = style.Align(lipgloss.Right)
+			case 2, 3:
+				style = areaStyle.Padding(0, 1)
+			case 4:
+				style = totalStyle.Padding(0, 1)
 			}
 			return style
 		})
@@ -387,9 +385,6 @@ func writeColorWeeklyCategoryMatrix(file *os.File, weeks []model.WeekData, birth
 		Rows(rows...).
 		StyleFunc(func(row, col int) lipgloss.Style {
 			if row == table.HeaderRow {
-				if col >= 1 {
-					return headerCell.Align(lipgloss.Right)
-				}
 				return headerCell
 			}
 			style := baseCell
@@ -397,9 +392,7 @@ func writeColorWeeklyCategoryMatrix(file *os.File, weeks []model.WeekData, birth
 			case col == 0:
 				style = style.Foreground(colorProject)
 			case col == totalCol:
-				style = style.Align(lipgloss.Right).Foreground(colorShare)
-			default:
-				style = style.Align(lipgloss.Right)
+				style = totalStyle.Padding(0, 1)
 			}
 			return style
 		})

@@ -110,15 +110,18 @@ func writeCompactRows(file *os.File, title string, values []chartRow, shareOf fl
 	}
 	for i, row := range rows {
 		label := fmt.Sprintf("%-*s", widths[0], row[0])
-		work := fmt.Sprintf("%*s", widths[1], row[1])
-		personal := fmt.Sprintf("%*s", widths[2], row[2])
-		total := fmt.Sprintf("%*s", widths[3], row[3])
+		work := fmt.Sprintf("%-*s", widths[1], row[1])
+		personal := fmt.Sprintf("%-*s", widths[2], row[2])
+		total := row[3]
 		if i == 0 {
 			fmt.Fprintln(file, headerStyle.Render(label+"  "+work+"  "+personal+"  "+total))
 			continue
 		}
+		if shareOf > 0 {
+			total = fmt.Sprintf("%-*s", widths[3], total)
+		}
 		fmt.Fprintf(file, "%s  %s  %s  %s", dateStyle.Render(label),
-			shareStyle.Render(work), shareStyle.Render(personal), totalStyle.Render(total))
+			areaStyle.Render(work), areaStyle.Render(personal), totalStyle.Render(total))
 		if shareOf > 0 {
 			fmt.Fprint(file, shareStyle.Render(fmt.Sprintf("  (%3.0f%%)", values[i-1].hours/shareOf*100)))
 		}
